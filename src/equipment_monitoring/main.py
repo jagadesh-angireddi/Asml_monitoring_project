@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from equipment_monitoring.core.config import settings
 from equipment_monitoring.db.dependencies import get_db
-
+from equipment_monitoring.api.routes import event_codes, tasks
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -12,6 +12,8 @@ app = FastAPI(
     description="Scheduled Equipment Event Monitoring API"
 )
 
+app.include_router(event_codes.router)
+app.include_router(tasks.router)
 
 @app.get("/")
 def root():
