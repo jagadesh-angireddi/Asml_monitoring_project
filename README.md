@@ -436,3 +436,5 @@ Event-code rules and tasks are deactivated rather than physically deleted. This 
 ### Cursor-Based Processing
 
 The cursor is maintained per task and represents the last successfully processed machine event. The planned worker will use this value to request only newer events from the simulator.
+
+
