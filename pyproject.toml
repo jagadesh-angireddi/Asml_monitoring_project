@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-equipment-monitoring-api = "equipment_monitoring_api:main"
+equipment-monitoring-api = "equipment_monitoring:main"
 
 [build-system]
 requires = ["uv_build>=0.13.1,<0.14.0"]
@@ -25,5 +25,6 @@ dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
 ]
-[tool.hatch.build.targets.wheel]
-packages = ["src/equipment_monitoring"]
+[tool.uv.build-backend]
+module-name = "equipment_monitoring"
+module-root = "src"
