@@ -31,12 +31,3 @@ class EventCodeCreate(BaseModel):
         return value
 
 
-class EventCodeResponse(BaseModel):
-    id: int
-    event_code: str
-    event_description: str | None
-    severity: str
-    is_active: bool
-    created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)

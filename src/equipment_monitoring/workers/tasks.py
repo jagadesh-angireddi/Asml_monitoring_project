@@ -1,5 +1,6 @@
 
 from datetime import datetime, timezone
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -186,6 +187,77 @@ def process_equipment_task(self, task_id: int):
                 db.commit()
 
         raise
+
+    finally:
+        db.close()
+
+
+@celery_app.task(name="equipment_monitoring.dispatch_due_tasks")
+def dispatch_due_tasks():
+    db = SessionLocal()
+    now = utc_now()
+    due_task_ids = []
+
+    try:
+        with db.begin():
+            tasks = db.scalars(
+                select(Task)
+                .where(Task.status == "ACTIVE")
+                .with_for_update()
+            ).all()
+
+            for task in tasks:
+                if now >= task.stop_at:
+                    task.status = "COMPLETED"
+                    continue
+
+                if now < task.start_at:
+                    continue
+
+                # Avoid dispatching while an execution is running.
+                running_execution = db.scalar(
+                    select(TaskExecution.id).where(
+                        TaskExecution.task_id == task.id,
+                        TaskExecution.status == "RUNNING",
+                    ).limit(1)
+                )
+
+                if running_execution:
+                    continue
+
+                interval_seconds = task.interval_minutes * 60
+
+                elapsed_seconds = (
+                    now - task.start_at
+                ).total_seconds()
+
+                slot_number = int(
+                    elapsed_seconds // interval_seconds
+                )
+
+                scheduled_for = task.start_at + timedelta(
+                    seconds=slot_number * interval_seconds
+                )
+
+                if scheduled_for >= task.stop_at:
+                    task.status = "COMPLETED"
+                    continue
+
+                if (
+                    task.last_scheduled_at is None
+                    or scheduled_for > task.last_scheduled_at
+                ):
+                    task.last_scheduled_at = scheduled_for
+                    due_task_ids.append(task.id)
+
+        # Publish only after committing the scheduled timestamp.
+        for task_id in due_task_ids:
+            process_equipment_task.delay(task_id)
+
+        return {
+            "dispatched_count": len(due_task_ids),
+            "task_ids": due_task_ids,
+        }
 
     finally:
         db.close()
