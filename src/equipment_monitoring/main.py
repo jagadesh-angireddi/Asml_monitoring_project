@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from equipment_monitoring.core.config import settings
 from equipment_monitoring.db.dependencies import get_db
 from equipment_monitoring.api.routes import event_codes, tasks
+from equipment_monitoring.api.routes import simulator
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -14,6 +15,7 @@ app = FastAPI(
 
 app.include_router(event_codes.router)
 app.include_router(tasks.router)
+app.include_router(simulator.router)
 
 @app.get("/")
 def root():
