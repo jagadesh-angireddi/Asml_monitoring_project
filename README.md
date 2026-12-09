@@ -262,122 +262,71 @@ uv run celery -A equipment_monitoring.workers.celery_app:celery_app worker --log
 ```bash
 uv run celery -A equipment_monitoring.workers.celery_app:celery_app beat --loglevel=info
 ```
-## 7. Running with Docker Compose
+### Running the application using Docker Compose
 
-The application uses Docker Compose to orchestrate six services:
+**Prerequisites:**
+- Git
+- Docker Desktop
 
-| Service | Description |
-|---|---|
-| `db` | PostgreSQL database |
-| `redis` | Celery message broker and result backend |
-| `api` | FastAPI application |
-| `worker` | Executes background event-processing tasks |
-| `beat` | Periodically dispatches due monitoring tasks |
-| `simulator` | Continuously generates equipment events |
+**Step 1: Clone the repository**
 
-### Architecture
-
-```text
-                    Docker Compose
-                          |
-        +-----------------+------------------+
-        |                 |                  |
-        v                 v                  v
-   PostgreSQL           Redis              FastAPI
-      (db)             (broker)             (api)
-        ^                 ^                  |
-        |                 |                  |
-        |             +---+---+              |
-        |             |       |              |
-        |             v       v              v
-        |           Worker   Beat       Simulator API
-        |             |       |              ^
-        +-------------+-------+              |
-                                             |
-                                      Shared Volume
-                                      simulator_data
-                                             |
-                                             v
-                                         Simulator
+```powershell
+git clone <your-github-repository-url>
+cd equipment-monitoring-api
 ```
 
-### Build Docker images
+**Step 2: Create the environment file**
 
-```bash
+```powershell
+Copy-Item .env.example .env
+```
+
+**Step 3: Build the Docker images**
+
+```powershell
 docker compose build
 ```
 
-### Start all services
+**Step 4: Start all services**
 
-```bash
+```powershell
 docker compose up -d
 ```
 
-The API container automatically runs database migrations before starting the FastAPI server.
+Docker Compose automatically starts:
 
-### Verify running containers
+- PostgreSQL
+- Redis
+- FastAPI
+- Celery Worker
+- Celery Beat
+- Equipment Simulator
 
-```bash
+The API container automatically applies database migrations and starts the Uvicorn server.
+
+**Step 5: Verify services**
+
+```powershell
 docker compose ps
 ```
 
-### Access API documentation
+**Step 6: Access API documentation**
 
-Once the API container is running:
+Open:
 
 http://localhost:8000/docs
 
-### View logs
+**Step 7: View application logs**
 
-View logs from all services:
-
-```bash
+```powershell
 docker compose logs -f
 ```
 
-View individual service logs:
+**Step 8: Stop the application**
 
-```bash
-docker compose logs -f api
-docker compose logs -f worker
-docker compose logs -f beat
-docker compose logs -f simulator
-docker compose logs -f db
-docker compose logs -f redis
-```
-
-### Stop services
-
-```bash
+```powershell
 docker compose down
 ```
-
-### Stop services and remove volumes
-
-```bash
-docker compose down -v
-```
-
-**Warning:** Removing volumes deletes persisted PostgreSQL data and simulator data.
-
-### Docker volumes
-
-| Volume | Purpose |
-|---|---|
-| `postgres_data` | Persists PostgreSQL database files |
-| `simulator_data` | Shares simulator event files and snapshots between the API and simulator containers |
-
-### Internal service communication
-
-Docker Compose provides internal DNS resolution between services.
-
-| Service | Internal address |
-|---|---|
-| PostgreSQL | `db:5432` |
-| Redis | `redis:6379` |
-| FastAPI | `api:8000` |
-
-The worker communicates with the simulator through the FastAPI snapshot endpoints using `http://api:8000`.
 
 
 ## 8. API Endpoints
