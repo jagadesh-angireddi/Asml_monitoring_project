@@ -20,3 +20,8 @@ htmlcov/
 # Generated files
 *.log
 data/snapshots/
+
+# Runtime data
+celerybeat-schedule*
+data/simulator/*.csv
+data/snapshots/

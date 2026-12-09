@@ -79,7 +79,14 @@ def process_equipment_task(self, task_id: int):
                     "reason": "Task is not active",
                 }
 
-            if utc_now() >= task.stop_at:
+            stop_at = task.stop_at
+
+            if stop_at.tzinfo is None:
+                stop_at = stop_at.replace(tzinfo=timezone.utc)
+            else:
+                stop_at = stop_at.astimezone(timezone.utc)
+
+            if utc_now() >= stop_at:
                 task.status = "COMPLETED"
                 execution.status = "SKIPPED"
                 execution.finished_at = utc_now()

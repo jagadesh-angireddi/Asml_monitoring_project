@@ -1,5 +1,6 @@
 
 from datetime import datetime, timezone
+from sqlalchemy import Index, text
 
 from sqlalchemy import (
     Boolean,
@@ -29,6 +30,7 @@ class EventCodeRule(Base):
             "event_code",
             unique=True,
             postgresql_where=text("is_active = true"),
+            sqlite_where=text("is_active = 1"),
         ),
     )
 

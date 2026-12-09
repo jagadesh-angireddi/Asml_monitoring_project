@@ -15,10 +15,10 @@ class EventCodeCreate(BaseModel):
     def normalize_event_code(cls, value):
         return value.strip().upper()
 
-    @field_validator("severity")
+    @field_validator("severity", mode="before")
     @classmethod
     def normalize_severity(cls, value):
-        return value.strip().upper()
+        return value.strip().upper() if isinstance(value, str) else value
 
 
 class EventCodeResponse(BaseModel):

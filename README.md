@@ -1,56 +1,131 @@
 # Scheduled Equipment Event Monitoring API
 
-A backend application built with **Python, FastAPI, SQLAlchemy, and PostgreSQL** to monitor equipment events, register important event codes, and manage scheduled monitoring tasks.
-
-The application is being developed as part of a backend engineering take-home assignment.
+A backend application built with **FastAPI, PostgreSQL, SQLAlchemy, Celery, Redis, and Docker Compose** to monitor equipment events, identify configured event codes, and maintain scheduled monitoring tasks with execution history.
 
 ## 1. Project Overview
 
-The objective is to build a backend service that periodically retrieves event data from simulated machines, identifies important events based on operator-registered event codes, stores matching events, and exposes them through REST APIs.
+The application continuously generates equipment events for multiple machines and provides an API to configure and monitor scheduled event-processing tasks.
 
-The system is designed around three main database entities:
+Each monitoring task:
 
-- **Event Code Rules:** Stores the event codes that operators want to monitor.
-- **Tasks:** Stores monitoring schedules for individual machines.
-- **Events:** Stores important machine events identified during processing.
-- **Task Executions:** Maintains the execution history of scheduled tasks.
+- Monitors a specific machine.
+- Runs at a configured interval.
+- Downloads event snapshots from the simulator.
+- Identifies events matching active event-code rules.
+- Stores matching events in PostgreSQL.
+- Tracks processing progress using machine-specific cursors.
+- Maintains execution history, including success and failure details.
 
-## 2. Technology Stack
+The system supports multiple machines, including `ETCH-001` and `ETCH-002`.
+
+## 2. Tech Stack
 
 | Technology | Purpose |
 |---|---|
-| Python 3.13 | Backend programming language |
-| FastAPI | REST API framework |
+| Python 3.13 | Backend development |
+| FastAPI | REST API |
+| PostgreSQL | Persistent database |
 | SQLAlchemy 2.x | ORM and database operations |
-| PostgreSQL | Relational database |
 | Alembic | Database migrations |
-| Pydantic v2 | Request validation and response schemas |
-| Docker | PostgreSQL container |
-| Pytest | Automated testing (planned) |
-| Celery | Background task processing (planned) |
-| Redis | Celery message broker (planned) |
+| Celery | Background task processing |
+| Redis | Celery message broker and result backend |
+| Pydantic | Request validation and response schemas |
+| Pytest | Automated testing |
+| Docker | Containerization |
+| Docker Compose | Multi-service orchestration |
 
-## 3. Project Structure
+## 3. Architecture
+
+```text
+                  Equipment Event Simulator
+                            |
+                            v
+                   Generated CSV Events
+                            |
+                            v
+                    FastAPI Application
+                            |
+             +--------------+--------------+
+             |                             |
+             v                             v
+       Event Code Rules              Monitoring Tasks
+             |                             |
+             +--------------+--------------+
+                            |
+                            v
+                    PostgreSQL
+                            ^
+                            |
+                      Celery Worker
+                            ^
+                            |
+                       Redis Broker
+                            ^
+                            |
+                     Celery Beat
+                            |
+                            v
+                  Due Task Dispatcher
+                            |
+                            v
+                   Simulator Snapshot API
+                            |
+                            v
+                   Event Processing
+                            |
+                            v
+                 Store Matching Events
+                   and Update Cursor
+```
+
+### Main Components
+
+**FastAPI**
+- Exposes REST endpoints.
+- Manages event-code rules and monitoring tasks.
+- Provides event querying and simulator snapshot endpoints.
+
+**Equipment Simulator**
+- Continuously generates events for multiple machines.
+- Maintains an independent cursor for each machine.
+- Generates CSV snapshots containing up to 500 records.
+
+**Celery Beat**
+- Periodically checks for monitoring tasks that are due.
+- Dispatches eligible tasks to Celery workers.
+
+**Celery Worker**
+- Downloads simulator snapshots.
+- Validates and processes events.
+- Filters events using active event-code rules.
+- Stores matching events and updates the task cursor.
+
+**PostgreSQL**
+- Stores monitoring tasks, event-code rules, matching events, and execution history.
+
+**Redis**
+- Acts as the Celery message broker and result backend.
+
+## 4. Project Structure
 
 ```text
 equipment-monitoring-api/
 │
 ├── alembic/
-│   ├── versions/
-│   └── env.py
+│   └── versions/
 │
 ├── data/
+│   ├── simulator/
 │   └── snapshots/
 │
 ├── src/
 │   └── equipment_monitoring/
-│       ├── __init__.py
-│       ├── main.py
-│       │
 │       ├── api/
 │       │   └── routes/
 │       │       ├── event_codes.py
-│       │       └── tasks.py
+│       │       ├── tasks.py
+│       │       ├── events.py
+│       │       └── simulator.py
 │       │
 │       ├── core/
 │       │   └── config.py
@@ -61,317 +136,383 @@ equipment-monitoring-api/
 │       │   └── dependencies.py
 │       │
 │       ├── models/
-│       │   ├── __init__.py
+│       │   ├── event.py
 │       │   ├── event_code.py
 │       │   ├── task.py
-│       │   ├── event.py
 │       │   └── task_execution.py
 │       │
 │       ├── schemas/
-│       │   ├── event_code.py
-│       │   └── task.py
 │       │
 │       ├── services/
+│       │   └── simulator_client.py
+│       │
 │       ├── simulator/
-│       └── workers/
+│       │   ├── generator.py
+│       │   └── snapshot_manager.py
+│       │
+│       ├── workers/
+│       │   ├── celery_app.py
+│       │   └── tasks.py
+│       │
+│       └── main.py
 │
 ├── tests/
-├── compose.yaml
-├── alembic.ini
-├── pyproject.toml
-├── uv.lock
+│   ├── conftest.py
+│   ├── test_event_codes.py
+│   ├── test_tasks.py
+│   ├── test_events.py
+│   ├── test_simulator.py
+│   ├── test_snapshots.py
+│   └── test_worker.py
+│
+├── .env
 ├── .env.example
 ├── .gitignore
+├── alembic.ini
+├── compose.yaml
+├── Dockerfile
+├── pyproject.toml
+├── uv.lock
 └── README.md
 ```
 
-The simulator, worker, and service modules are reserved for upcoming implementation.
+## 5. Configuration
 
-## 4. Architecture
-
-The application follows a layered architecture.
-
-### API Layer
-
-Contains FastAPI route handlers responsible for accepting HTTP requests, validating input, calling database operations, and returning responses.
-
-### Schema Layer
-
-Uses Pydantic models to validate incoming requests and serialize database objects into API responses.
-
-### Model Layer
-
-Contains SQLAlchemy ORM models that define the database structure.
-
-### Database Layer
-
-Manages the SQLAlchemy engine, database sessions, and FastAPI database dependencies.
-
-### Migration Layer
-
-Alembic manages database schema changes and keeps database structure synchronized with SQLAlchemy models.
-
-## 5. Database Design
-
-The application currently defines four SQLAlchemy models.
-
-### EventCodeRule
-
-Stores event codes registered by operators.
-
-Fields:
-
-- `id`
-- `event_code`
-- `event_description`
-- `severity`
-- `is_active`
-- `created_at`
-
-Supported severity values:
-
-- INFO
-- WARNING
-- CRITICAL
-
-Event codes are normalized by trimming whitespace and converting them to uppercase.
-
-Only one active rule can exist for a particular event code. Deleting a rule deactivates it rather than physically removing it, allowing historical data to be retained and the code to be registered again.
-
-### Task
-
-Stores monitoring schedules for machines.
-
-Fields:
-
-- `id`
-- `machine_id`
-- `status`
-- `start_at`
-- `stop_at`
-- `interval_minutes`
-- `last_processed_cursor`
-- `created_at`
-
-Supported task statuses:
-
-- ACTIVE
-- PAUSED
-- COMPLETED
-- DELETED
-
-The cursor represents the last successfully processed event for a machine.
-
-### Event
-
-Stores important machine events that match active event-code rules.
-
-Fields:
-
-- `id`
-- `machine_id`
-- `cursor`
-- `timestamp`
-- `event_code`
-- `severity`
-
-Event identity is enforced using a unique constraint on `(machine_id, cursor)` to prevent duplicate event storage.
-
-Severity is stored with the event when it is processed, preserving the historical severity even if the event-code rule changes later.
-
-### TaskExecution
-
-Stores the execution history of monitoring tasks.
-
-Fields:
-
-- `id`
-- `task_id`
-- `status`
-- `started_at`
-- `finished_at`
-- `file_name`
-- `start_cursor`
-- `end_cursor`
-- `downloaded_count`
-- `matched_count`
-- `error_message`
-
-Supported execution statuses:
-
-- RUNNING
-- SUCCESS
-- FAILED
-- SKIPPED
-
-Each execution belongs to a task through a foreign-key relationship.
-
-## 6. API Endpoints
-
-The following APIs have been implemented.
-
-### Event Code Rules API
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/v1/event-codes` | Register an event code |
-| GET | `/v1/event-codes` | Retrieve active event codes |
-| DELETE | `/v1/event-codes/{event_code}` | Deactivate an event code |
-
-Example request:
-
-```json
-{
-    "event_code": "TEMP_HIGH",
-    "event_description": "Temperature above limit",
-    "severity": "CRITICAL"
-}
-```
-
-Expected behavior:
-
-- Event codes are normalized to uppercase.
-- Invalid severity values are rejected.
-- Duplicate active event codes return HTTP 409.
-- Successful registration returns HTTP 201.
-- Deletion performs a soft delete and returns HTTP 204.
-- Inactive event codes are excluded from the listing.
-- An inactive code can be registered again.
-
-### Task Scheduling API
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/v1/tasks` | Create a monitoring task |
-| GET | `/v1/tasks` | Retrieve all tasks |
-| GET | `/v1/tasks/{task_id}` | Retrieve a specific task |
-| PATCH | `/v1/tasks/{task_id}/pause` | Pause a task |
-| PATCH | `/v1/tasks/{task_id}/resume` | Resume a task |
-| DELETE | `/v1/tasks/{task_id}` | Soft-delete a task |
-| GET | `/v1/tasks/{task_id}/executions` | Retrieve task execution history |
-
-Example request:
-
-```json
-{
-    "machine_id": "ETCH-001",
-    "start_at": "2026-12-08T08:00:00Z",
-    "stop_at": "2026-12-09T08:00:00Z",
-    "interval_minutes": 5
-}
-```
-
-Validation includes:
-
-- Machine ID cannot be empty.
-- Start and stop timestamps must include timezone information.
-- Stop time must be later than start time.
-- Interval must be a positive integer.
-- Missing task IDs return HTTP 404.
-- Deleted and completed tasks cannot be resumed.
-
-Task deletion is implemented as a soft delete to preserve execution history.
-
-**Note:** Task creation and lifecycle management are implemented. Actual periodic scheduling and background dispatch are pending Celery integration.
-
-## 7. Database Configuration
-
-PostgreSQL runs in Docker using Docker Compose.
-
-Example `.env` configuration:
+Create a `.env` file in the project root.
 
 ```env
 APP_NAME=Equipment Monitoring API
 APP_ENV=development
+
 DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/equipment_monitoring
+
+REDIS_URL=redis://localhost:6379/0
+
+SIMULATOR_BASE_URL=http://127.0.0.1:8000
 ```
 
-Never commit the actual `.env` file. Use `.env.example` to provide configuration placeholders.
+For Docker Compose, the services use their internal service names:
 
-### Database Connection
+- PostgreSQL: `db`
+- Redis: `redis`
+- API: `api`
 
-SQLAlchemy creates the database engine using the configured database URL.
+The Compose configuration overrides the local connection URLs accordingly.
 
-A session factory is used to create database sessions, and FastAPI's `get_db` dependency manages session creation and cleanup for API requests.
+**Note:** Do not commit your actual `.env` file or production credentials.
 
-## 8. Setup and Installation
+## 6. Running Locally
 
 ### Prerequisites
 
 - Python 3.13
-- uv package manager
-- Docker Desktop
-- Git
+- uv
+- PostgreSQL
+- Redis
 
-### Clone the repository
+### Step 1: Clone the repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone <your-repository-url>
 cd equipment-monitoring-api
 ```
 
-### Create and activate the virtual environment
+### Step 2: Install dependencies
 
 ```bash
 uv sync
 ```
 
-For Windows PowerShell:
+### Step 3: Configure environment variables
 
-```powershell
-.venv\Scripts\Activate.ps1
-```
+Create the `.env` file using the configuration shown above.
 
-### Configure environment variables
-
-Create a `.env` file in the project root using the values shown in the Database Configuration section.
-
-### Start PostgreSQL
-
-```bash
-docker compose up -d db
-```
-
-Check the running container:
-
-```bash
-docker compose ps
-```
-
-### Apply database migrations
+### Step 4: Run database migrations
 
 ```bash
 uv run alembic upgrade head
 ```
 
-This creates the database tables from the Alembic migration.
+### Step 5: Start the simulator
 
-### Start the FastAPI application
+```bash
+uv run python -m equipment_monitoring.simulator.generator
+```
+
+### Step 6: Start FastAPI
 
 ```bash
 uv run uvicorn equipment_monitoring.main:app --reload --app-dir src
 ```
 
-The application will be available at:
+API documentation:
 
 ```text
-http://127.0.0.1:8000
+http://localhost:8000/docs
 ```
 
-Interactive API documentation:
+### Step 7: Start the Celery worker
+
+```bash
+uv run celery -A equipment_monitoring.workers.celery_app:celery_app worker --loglevel=info --pool=solo
+```
+
+### Step 8: Start Celery Beat
+
+```bash
+uv run celery -A equipment_monitoring.workers.celery_app:celery_app beat --loglevel=info
+```
+## 7. Running with Docker Compose
+
+The application uses Docker Compose to orchestrate six services:
+
+| Service | Description |
+|---|---|
+| `db` | PostgreSQL database |
+| `redis` | Celery message broker and result backend |
+| `api` | FastAPI application |
+| `worker` | Executes background event-processing tasks |
+| `beat` | Periodically dispatches due monitoring tasks |
+| `simulator` | Continuously generates equipment events |
+
+### Architecture
 
 ```text
-http://127.0.0.1:8000/docs
+                    Docker Compose
+                          |
+        +-----------------+------------------+
+        |                 |                  |
+        v                 v                  v
+   PostgreSQL           Redis              FastAPI
+      (db)             (broker)             (api)
+        ^                 ^                  |
+        |                 |                  |
+        |             +---+---+              |
+        |             |       |              |
+        |             v       v              v
+        |           Worker   Beat       Simulator API
+        |             |       |              ^
+        +-------------+-------+              |
+                                             |
+                                      Shared Volume
+                                      simulator_data
+                                             |
+                                             v
+                                         Simulator
 ```
 
-## 9. Database Migrations
+### Build Docker images
+
+```bash
+docker compose build
+```
+
+### Start all services
+
+```bash
+docker compose up -d
+```
+
+The API container automatically runs database migrations before starting the FastAPI server.
+
+### Verify running containers
+
+```bash
+docker compose ps
+```
+
+### Access API documentation
+
+Once the API container is running:
+
+http://localhost:8000/docs
+
+### View logs
+
+View logs from all services:
+
+```bash
+docker compose logs -f
+```
+
+View individual service logs:
+
+```bash
+docker compose logs -f api
+docker compose logs -f worker
+docker compose logs -f beat
+docker compose logs -f simulator
+docker compose logs -f db
+docker compose logs -f redis
+```
+
+### Stop services
+
+```bash
+docker compose down
+```
+
+### Stop services and remove volumes
+
+```bash
+docker compose down -v
+```
+
+**Warning:** Removing volumes deletes persisted PostgreSQL data and simulator data.
+
+### Docker volumes
+
+| Volume | Purpose |
+|---|---|
+| `postgres_data` | Persists PostgreSQL database files |
+| `simulator_data` | Shares simulator event files and snapshots between the API and simulator containers |
+
+### Internal service communication
+
+Docker Compose provides internal DNS resolution between services.
+
+| Service | Internal address |
+|---|---|
+| PostgreSQL | `db:5432` |
+| Redis | `redis:6379` |
+| FastAPI | `api:8000` |
+
+The worker communicates with the simulator through the FastAPI snapshot endpoints using `http://api:8000`.
+
+
+## 8. API Endpoints
+
+All application endpoints use the `/v1` prefix.
+
+### Event Code Management
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/v1/event-codes` | Register an event-code rule |
+| GET | `/v1/event-codes` | List active event-code rules |
+| DELETE | `/v1/event-codes/{event_code}` | Deactivate an event-code rule |
+
+Supported severity levels:
+
+- `INFO`
+- `WARNING`
+- `CRITICAL`
+
+Event codes are normalized to uppercase. Deleted rules are soft-deactivated, preserving historical records.
+
+### Monitoring Tasks
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/v1/tasks` | Create a monitoring task |
+| GET | `/v1/tasks` | List monitoring tasks |
+| GET | `/v1/tasks/{task_id}` | Retrieve a task |
+| PATCH | `/v1/tasks/{task_id}/pause` | Pause a task |
+| PATCH | `/v1/tasks/{task_id}/resume` | Resume a task |
+| DELETE | `/v1/tasks/{task_id}` | Soft-delete a task |
+| GET | `/v1/tasks/{task_id}/executions` | Retrieve execution history |
+
+Task statuses:
+
+- `ACTIVE`
+- `PAUSED`
+- `COMPLETED`
+- `DELETED`
+
+### Events
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/v1/events` | Retrieve matching events |
+
+Supported query filters:
+
+- `machine_id`
+- `event_code`
+- `severity`
+- `start_time`
+- `end_time`
+- `page`
+- `page_size`
+
+Events are ordered by timestamp descending, followed by event ID descending.
+
+### Simulator
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/v1/machines/{machine_id}/snapshots` | Create a CSV snapshot |
+| GET | `/v1/machines/{machine_id}/snapshots` | List snapshots |
+| GET | `/v1/machines/{machine_id}/snapshots/{snapshot_id}` | Retrieve snapshot metadata |
+| GET | `/v1/machines/{machine_id}/snapshots/{snapshot_id}/download` | Download snapshot CSV |
+
+A snapshot contains at most 500 records. If no new records are available, the API returns HTTP 204.
+
+## 9. Event Processing Workflow
+
+1. A monitoring task is created with a machine ID, start time, stop time, and interval.
+2. Celery Beat periodically checks for due tasks.
+3. Eligible task IDs are dispatched to Celery workers through Redis.
+4. The worker retrieves the task's last processed cursor.
+5. The worker requests a simulator snapshot using the machine ID and cursor.
+6. The worker validates the downloaded CSV.
+7. Events are filtered using currently active event-code rules.
+8. Matching events are stored in PostgreSQL with their configured severity.
+9. The task cursor advances to the snapshot's `end_cursor` only after successful processing.
+10. Execution history is updated with processing status and statistics.
+
+### Cursor Management
+
+Each machine maintains an independent, monotonically increasing cursor.
+
+For example:
+
+```text
+ETCH-001: 1, 2, 3, 4, 5, ...
+ETCH-002: 1, 2, 3, 4, 5, ...
+```
+
+The cursor ensures that previously processed records are not repeatedly processed.
+
+### Duplicate Processing Protection
+
+The database enforces a unique constraint on:
+
+```text
+(machine_id, cursor)
+```
+
+This prevents duplicate event records when a task is delivered more than once.
+
+Matching events and cursor advancement are performed within the same database transaction so that a failed processing operation does not advance the cursor.
+
+### Execution History
+
+Each execution records:
+
+- Execution status
+- Start and finish timestamps
+- Snapshot filename
+- Start and end cursor
+- Number of downloaded records
+- Number of matching events stored
+- Error details, if processing fails
+
+Supported execution statuses:
+
+- `RUNNING`
+- `SUCCESS`
+- `FAILED`
+- `SKIPPED`
+
+## 10. Database Migrations
 
 Alembic is used to manage database schema changes.
 
-Generate a migration after modifying SQLAlchemy models:
+Generate a migration:
 
 ```bash
-uv run alembic revision --autogenerate -m "describe schema change"
+uv run alembic revision --autogenerate -m "migration description"
 ```
 
 Apply migrations:
@@ -380,61 +521,77 @@ Apply migrations:
 uv run alembic upgrade head
 ```
 
-Check the current migration version:
+Check the current migration:
 
 ```bash
 uv run alembic current
 ```
 
-Migration files are maintained in the `alembic/versions/` directory and should be committed to version control.
+## 11. Running Tests
 
-## 10. Current Implementation Status
+Install development dependencies:
 
-### Completed
+```bash
+uv sync
+```
 
-- [x] Project structure and environment setup
-- [x] FastAPI application initialization
-- [x] PostgreSQL Docker container
-- [x] SQLAlchemy engine and session management
-- [x] Four SQLAlchemy models
-- [x] Alembic initialization and initial migration
-- [x] Event Code Rules API implementation
-- [x] Task Scheduling API implementation
+Run all tests:
 
-### Pending
+```bash
+uv run pytest -v
+```
 
-- [ ] Machine simulator and continuous event generation
-- [ ] CSV snapshot generation and download endpoints
-- [ ] Celery and Redis configuration
-- [ ] Celery Beat scheduling
-- [ ] Background event processing
-- [ ] Cursor advancement and failure recovery
-- [ ] Idempotent event persistence
-- [ ] Processed Events API
-- [ ] Automated Pytest coverage
-- [ ] Complete Docker Compose application
-- [ ] Final end-to-end testing
+Run an individual test module:
 
-## 11. Design Decisions and Trade-offs
+```bash
+uv run pytest tests/test_worker.py -v
+```
+
+The test suite uses an isolated SQLite in-memory database and mocks simulator interactions where appropriate.
+
+Test coverage includes:
+
+- Event-code registration, normalization, duplicate handling, and soft deletion.
+- Monitoring task creation, validation, pause, resume, and deletion.
+- Event filtering, sorting, and pagination.
+- Simulator event generation and snapshot creation.
+- Worker processing, event matching, cursor advancement, and duplicate protection.
+- Worker failure handling and execution history.
+
+## 12. Design Decisions
 
 ### PostgreSQL
 
-PostgreSQL was selected as the relational database because it provides transaction support, constraints, indexing, and reliable data persistence.
+PostgreSQL provides persistent relational storage, transaction support, unique constraints, and reliable data consistency.
 
 ### SQLAlchemy
 
-SQLAlchemy 2.x provides ORM-based database operations and keeps database access separate from API route logic.
+SQLAlchemy 2.x provides ORM-based database access and transaction management.
 
-### Alembic
+### Celery and Redis
 
-Alembic provides version-controlled database migrations instead of relying on manually creating or modifying tables.
-
-### Soft Deletion
-
-Event-code rules and tasks are deactivated rather than physically deleted. This preserves historical records and execution history.
+Celery separates background processing from HTTP request handling. Redis provides the broker used to dispatch tasks to workers.
 
 ### Cursor-Based Processing
 
-The cursor is maintained per task and represents the last successfully processed machine event. The planned worker will use this value to request only newer events from the simulator.
+Machine-specific cursors provide incremental event processing without repeatedly downloading previously processed records.
 
+### Soft Deletion
 
+Monitoring tasks and event-code rules are deactivated rather than physically removed, preserving historical information.
+
+### Transactional Processing
+
+Matching events and cursor advancement are committed together to avoid advancing the cursor when event persistence fails.
+
+## 13. Future Improvements
+
+- Add authentication and role-based access control.
+- Add structured logging and monitoring.
+- Improve task-dispatch reliability and concurrency handling.
+- Add integration tests covering the complete Docker Compose environment.
+- Add production deployment configuration and observability.
+
+## 14. AI Assistance Disclosure
+
+AI tools were used as development assistance for understanding requirements, exploring implementation approaches, debugging, and preparing documentation. The implementation, testing, and final review were carried out as part of the project development process.

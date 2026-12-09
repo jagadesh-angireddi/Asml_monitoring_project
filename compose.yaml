@@ -16,6 +16,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
   redis:
     image: redis:7-alpine
     container_name: equipment-monitoring-redis
@@ -27,5 +28,67 @@ services:
       timeout: 3s
       retries: 5
 
+  api:
+    build: .
+    container_name: equipment-monitoring-api
+    command: >
+      sh -c "uv run alembic upgrade head &&
+      uv run uvicorn equipment_monitoring.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/equipment_monitoring
+      REDIS_URL: redis://redis:6379/0
+      SIMULATOR_BASE_URL: http://api:8000
+    volumes:
+      - simulator_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build: .
+    container_name: equipment-monitoring-worker
+    command: >
+      uv run celery -A equipment_monitoring.workers.celery_app:celery_app
+      worker --loglevel=info --pool=solo
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/equipment_monitoring
+      REDIS_URL: redis://redis:6379/0
+      SIMULATOR_BASE_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  beat:
+    build: .
+    container_name: equipment-monitoring-beat
+    command: >
+      uv run celery -A equipment_monitoring.workers.celery_app:celery_app
+      beat --loglevel=info
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@db:5432/equipment_monitoring
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_healthy
+
+  simulator:
+    build: .
+    container_name: equipment-monitoring-simulator
+    command: uv run python -m equipment_monitoring.simulator.generator
+    volumes:
+      - simulator_data:/app/data
+    depends_on:
+      api:
+        condition: service_started
+
 volumes:
   postgres_data:
+  simulator_data:

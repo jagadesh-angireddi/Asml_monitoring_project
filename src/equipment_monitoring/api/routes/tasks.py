@@ -20,6 +20,13 @@ router = APIRouter(
 )
 
 
+def ensure_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+
+    return dt.astimezone(timezone.utc)
+
+
 @router.post(
     "",
     response_model=TaskResponse,
@@ -45,6 +52,7 @@ def create_task(
     return task
 
 
+
 @router.get(
     "",
     response_model=list[TaskResponse],
@@ -52,7 +60,11 @@ def create_task(
 def get_tasks(
     db: Session = Depends(get_db),
 ):
-    statement = select(Task).order_by(Task.id)
+    statement = (
+    select(Task)
+    .where(Task.status != "DELETED")
+    .order_by(Task.id)
+)
 
     return db.scalars(statement).all()
 
@@ -65,7 +77,12 @@ def get_task(
     task_id: int,
     db: Session = Depends(get_db),
 ):
-    task = db.get(Task, task_id)
+    task =  db.scalar(
+    select(Task).where(
+        Task.id == task_id,
+        Task.status != "DELETED",
+    )
+)
 
     if task is None:
         raise HTTPException(
@@ -105,7 +122,6 @@ def pause_task(
 
     return task
 
-
 @router.patch(
     "/{task_id}/resume",
     response_model=TaskResponse,
@@ -116,22 +132,30 @@ def resume_task(
 ):
     task = db.get(Task, task_id)
 
-    if task is None:
+    if task is None or task.status == "DELETED":
         raise HTTPException(
             status_code=404,
             detail="Task not found",
         )
 
-    if task.status in {"DELETED", "COMPLETED"}:
+    if task.status == "COMPLETED":
         raise HTTPException(
             status_code=409,
-            detail=f"Cannot resume a {task.status.lower()} task",
+            detail="Cannot resume a completed task",
         )
 
     if task.status == "PAUSED":
         now = datetime.now(timezone.utc)
 
-        if now >= task.stop_at:
+        stop_at = task.stop_at
+
+        # SQLite may return a naive datetime.
+        if stop_at.tzinfo is None:
+            stop_at = stop_at.replace(tzinfo=timezone.utc)
+        else:
+            stop_at = stop_at.astimezone(timezone.utc)
+
+        if now >= stop_at:
             task.status = "COMPLETED"
         else:
             task.status = "ACTIVE"
@@ -140,7 +164,6 @@ def resume_task(
         db.refresh(task)
 
     return task
-
 
 @router.delete(
     "/{task_id}",
